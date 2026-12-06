@@ -138,7 +138,9 @@ def _assert_same_finished_mesh(actual, expected, shape):
 
     np.testing.assert_allclose(actual.bounds, expected.bounds, atol=2e-3)
     assert actual.volume == pytest.approx(expected.volume, rel=1e-5, abs=2e-3)
-    assert probe.shell_count(actual) == probe.shell_count(expected) == 1
+    # Coincident, zero-volume STL faces do not form a solid shell.
+    actual_solid, expected_solid = probe.to_manifold(actual), probe.to_manifold(expected)
+    assert len(actual_solid.decompose()) == len(expected_solid.decompose()) == 1
     dimensions = expected.extents
     if shape == "box":
         assert probe.outer_walls(actual, *dimensions) == pytest.approx(
@@ -173,7 +175,6 @@ def _assert_same_finished_mesh(actual, expected, shape):
         sorted(tuple(p.bounding_box()) for p in pockets),
         sorted(tuple(p.bounding_box()) for p in reference_pockets), atol=2e-3,
     )
-    actual_solid, expected_solid = probe.to_manifold(actual), probe.to_manifold(expected)
     assert (actual_solid - expected_solid).volume() < 2e-3
     assert (expected_solid - actual_solid).volume() < 2e-3
 

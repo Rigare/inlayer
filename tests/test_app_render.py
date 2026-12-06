@@ -55,7 +55,7 @@ def _open_project(
     at.file_uploader[0].set_value([(name, data, "model/stl") for name, data in files])
     at.file_uploader[1].set_value(("project.json", recipe_bytes, "application/json"))
     at.run()
-    assert not at.exception, [str(e.value) for e in at.exception]
+    assert not at.exception, [e.value for e in at.exception]
     return at
 
 
