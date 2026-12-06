@@ -116,6 +116,11 @@ class TestGridLimit:
         with pytest.raises(ValueError, match="The figure is too large"):
             inlayer.dilate(prepared_cube, 20.0, fast_test_config)
 
+    def test_grid_check_handles_extreme_finite_clearance(self, cube_mesh):
+        cfg = Config(voxel_pitch=2.0, clearance=1e308)
+        with pytest.raises(ValueError, match="The figure is too large"):
+            inlayer.dilate(cube_mesh, cfg.clearance, cfg)
+
 
 class TestIsotropicClearance:
     """Slopes get the same clearance as axis-parallel faces (review B27).

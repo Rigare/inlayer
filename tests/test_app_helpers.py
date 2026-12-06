@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import replace
+from pathlib import Path
 from typing import cast
 
 import numpy as np
@@ -342,6 +343,15 @@ class TestLoadPreviewMesh:
         data = cast(bytes, box.export(file_type="stl"))
         out = app_helpers.load_preview_mesh(data, 1.0, "box.stl")
         assert out.extents[0] == pytest.approx(10.0, rel=1e-3)
+
+    def test_scale_overflow_is_rejected_before_decimation(self, cube_stl_path, monkeypatch):
+        def decimation_must_not_start(*_args, **_kwargs):
+            raise AssertionError("decimation started")
+
+        monkeypatch.setattr(app_helpers, "decimate_mesh", decimation_must_not_start)
+        with np.errstate(over="ignore", invalid="ignore"):
+            with pytest.raises(ValueError, match="cube.stl.*invalid coordinates"):
+                app_helpers.load_preview_mesh(Path(cube_stl_path).read_bytes(), 1e308, "cube.stl")
 
     def test_large_mesh_is_decimated(self):
         sphere = trimesh.creation.icosphere(subdivisions=6)  # 81920 Faces

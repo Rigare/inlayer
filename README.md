@@ -331,20 +331,24 @@ For the CLI, relative source paths are resolved from the **recipe's directory**,
 not the process's working directory. Web exports deliberately have no local
 paths, so pass their original STLs with `-i` when opening them in the CLI.
 Explicit `-i` paths can be in any order and are matched by hash. All sources
-are verified before the first pipeline step. With `--project`, configuration,
+are verified before the first pipeline step. For recipes from other people,
+pass the STL paths you intend to use with `-i`. The web app uses uploaded STLs
+only and ignores paths stored in the recipe. With `--project`, configuration,
 rotation, offset and finger flags cannot silently override the recipe; only
 `-i`, `-o`, `--save-project` and `--lang` may be added.
 The `--save-project` destination must differ from every STL input and the STL
-output; overwriting the opened JSON recipe itself is allowed.
+output. With `--project`, the STL output must also differ from the opened recipe
+and every resolved STL input. Use `--save-project` to update the opened recipe in place.
 
 A figure's `offset` is its individual addition to `config.offset_x/y/z` and is
 applied exactly once. Imported global and individual offsets remain separate
 in exported recipes; the web controls edit each figure's individual addition.
 
-Version 1 is strict: malformed JSON, missing or unknown fields, invalid hashes
-and unsupported versions fail with a readable error instead of a best-guess
-import. Web and CLI accept the same valid recipe values, including fractional
-rotations, offsets and grip positions and values beyond the usual web controls.
+Version 1 allows up to 2,000,000 bytes of UTF-8 JSON per recipe on import and export.
+Malformed JSON, duplicate keys, missing or unknown fields, invalid hashes
+and unsupported versions fail with a readable error. Web and CLI accept the
+same valid recipe values, including fractional rotations, offsets and grip
+positions and values beyond the usual web controls.
 Box and cylinder dimensions can be independently fixed or automatic (`null`):
 for example, a fixed height with automatic width and depth stays that way in
 the web app and its exports. An automatic figure gap (`null`) keeps following

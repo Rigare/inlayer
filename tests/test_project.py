@@ -332,6 +332,64 @@ class TestValidation:
         with pytest.raises(ProjectError, match="exceeds"):
             loads_project(b" " * (project_module.MAX_PROJECT_BYTES + 1))
 
+    @pytest.mark.parametrize("key", ["version", "sha256"])
+    def test_duplicate_json_keys_are_rejected(self, tmp_path, key):
+        recipe = dumps_project(_project(tmp_path)[0])
+        duplicate = recipe.replace(f'"{key}":', f'"{key}": null, "{key}":', 1)
+        with pytest.raises(ProjectError, match="UTF-8 JSON"):
+            loads_project(duplicate)
+
+    def test_file_read_stops_at_the_byte_limit(self, tmp_path, monkeypatch):
+        limit = project_module.MAX_PROJECT_BYTES
+
+        class RecipeFile(io.BytesIO):
+            def read(self, size=-1):
+                assert size == limit + 1
+                return super().read(size)
+
+        monkeypatch.setattr(Path, "open", lambda *_args, **_kwargs: RecipeFile(b" " * (limit + 1)))
+        with pytest.raises(ProjectError, match="exceeds"):
+            load_project(tmp_path / "oversized.json")
+
+    @pytest.mark.parametrize("as_bytes", [False, True])
+    def test_limit_counts_utf8_bytes_and_accepts_the_exact_boundary(self, tmp_path, as_bytes):
+        recipe, _ = _project(tmp_path)
+        first = recipe.figures[0]
+        recipe = replace(recipe, figures=(
+            replace(first, source=replace(first.source, name="Figur-ä.stl")),
+            *recipe.figures[1:],
+        ))
+        encoded = dumps_project(recipe)
+        padding = " " * (project_module.MAX_PROJECT_BYTES - len(encoded.encode("utf-8")))
+        exact = encoded + padding
+        assert loads_project(exact.encode("utf-8") if as_bytes else exact) == recipe
+        too_large = exact + " "
+        with pytest.raises(ProjectError, match="exceeds"):
+            loads_project(too_large.encode("utf-8") if as_bytes else too_large)
+
+    def test_combined_offsets_must_remain_finite(self, tmp_path):
+        raw = project_to_dict(_project(tmp_path)[0])
+        raw["config"]["offset_x"] = 1e308
+        raw["figures"][0]["offset"][0] = 1e308
+        with pytest.raises(ProjectError, match=r"figures\[0\]\.offset\[0\]"):
+            loads_project(json.dumps(raw))
+
+    @pytest.mark.parametrize("field,value", [("clearance", 1e308), ("voxel_pitch", 5e-324)])
+    def test_voxel_parameters_must_allow_dilation_arithmetic(self, tmp_path, field, value):
+        raw = project_to_dict(_project(tmp_path)[0])
+        raw["config"]["voxel_pitch"] = 0.1
+        raw["config"][field] = value
+        with pytest.raises(ProjectError, match=field):
+            loads_project(json.dumps(raw))
+
+    def test_export_rejects_recipes_that_cannot_be_reopened(self, tmp_path, monkeypatch):
+        recipe, _ = _project(tmp_path)
+        monkeypatch.setattr(project_module, "MAX_PROJECT_BYTES", 512)
+        path = tmp_path / "oversized.json"
+        with pytest.raises(ProjectError, match="exceeds"):
+            save_project(recipe, path)
+        assert not path.exists()
+
     def test_constructor_rejects_missing_per_figure_values(self, tmp_path):
         _, _, _, sources = _sources(tmp_path, with_paths=False)
         with pytest.raises(ProjectError, match="figures"):
@@ -810,3 +868,42 @@ class TestCLIProjects:
         assert code == 2
         assert "Cannot write" in stderr
         assert "[1/4]" not in stdout
+
+    @pytest.mark.parametrize("target", ["recipe", "source"])
+    def test_stl_export_cannot_overwrite_project_inputs(self, tmp_path, capsys, monkeypatch, target):
+        from tests.test_pipeline import run_main
+
+        recipe, (_, _, paths) = _project(tmp_path)
+        recipe_path = tmp_path / "recipe.json"
+        save_project(recipe, recipe_path)
+        protected = recipe_path if target == "recipe" else Path(paths[0])
+        output = tmp_path / "out.stl"
+        output.hardlink_to(protected)
+        original = protected.read_bytes()
+
+        def pipeline_must_not_start(*_args, **_kwargs):
+            raise AssertionError("pipeline started")
+
+        monkeypatch.setattr(inlayer, "prepare_figure", pipeline_must_not_start)
+        code, stdout, stderr = run_main(capsys, "--project", recipe_path, "-o", output)
+        assert code == 2
+        assert "conflicts" in stderr
+        assert "[1/4]" not in stdout
+        assert protected.read_bytes() == original
+
+    def test_oversized_project_export_stops_before_writing_stl(
+        self, tmp_path, capsys, monkeypatch, cube_stl_path,
+    ):
+        from tests.test_pipeline import run_main
+
+        output = tmp_path / "inlay.stl"
+        recipe = tmp_path / "recipe.json"
+        monkeypatch.setattr(project_module, "MAX_PROJECT_BYTES", 512)
+        code, stdout, stderr = run_main(
+            capsys, "-i", cube_stl_path, "-o", output, "--save-project", recipe,
+        )
+        assert code == 2
+        assert "exceeds" in stderr
+        assert "[1/4]" not in stdout
+        assert not output.exists()
+        assert not recipe.exists()

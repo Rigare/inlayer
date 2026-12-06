@@ -599,7 +599,7 @@ def dilate(
     iters = _dilation_iterations(distance, config)
     # The mesh arrives rotated, so its grid can be far larger than the one
     # prepare_figure checked - plus the padding for the dilation itself.
-    _check_grid_size(mesh.extents + 2 * iters * pitch, pitch, name)
+    _check_grid_size(mesh.extents + iters * config.voxel_pitch, pitch, name)
 
     t = _log(t_("pipeline.voxelize_dilation", pitch=pitch))
     vox = _voxelize_surface(mesh, pitch)
@@ -1434,19 +1434,22 @@ def main(argv: list[str] | None = None) -> int:
         ):
             parser.error(t_("cli.error.output_not_writable", path=output_path))
 
+    protected_paths = []
+    if args.project:
+        protected_paths.append((args.output, [args.project, *input_paths]))
     if args.save_project:
-        for other_path in [*input_paths, args.output]:
-            same_path = os.path.realpath(args.save_project) == os.path.realpath(other_path)
+        protected_paths.append((args.save_project, [*input_paths, args.output]))
+    for destination, inputs in protected_paths:
+        for other_path in inputs:
+            same_path = os.path.realpath(destination) == os.path.realpath(other_path)
             same_file = (
-                os.path.exists(args.save_project) and os.path.exists(other_path)
-                and os.path.samefile(args.save_project, other_path)
+                os.path.exists(destination) and os.path.exists(other_path)
+                and os.path.samefile(destination, other_path)
             )
             if same_path or same_file:
-                parser.error(t_(
-                    "cli.error.project_path_conflict", path=args.save_project, other=other_path,
-                ))
+                parser.error(t_("cli.error.project_path_conflict", path=destination, other=other_path))
 
-    project_to_save = None
+    project_json_to_save = None
     if args.save_project:
         try:
             if project is None:
@@ -1480,6 +1483,7 @@ def main(argv: list[str] | None = None) -> int:
                 recess_positions=export_positions, figure_ids=export_ids,
                 project_path=args.save_project,
             )
+            project_json_to_save = project_io.dumps_project(project_to_save)
         except (project_io.ProjectError, OSError) as exc:
             parser.error(str(exc))
 
@@ -1517,8 +1521,9 @@ def main(argv: list[str] | None = None) -> int:
             sorting_reference=prepared,
         )
         inlay.export(file_obj=args.output, file_type="stl")
-        if project_to_save is not None:
-            project_io.save_project(project_to_save, args.save_project)
+        if project_json_to_save is not None:
+            with open(args.save_project, "w", encoding="utf-8", newline="\n") as destination:
+                destination.write(project_json_to_save)
     except (ValueError, RuntimeError, OSError, MemoryError) as exc:
         # What the pipeline raises on purpose names the file and the remedy.
         # A traceback on top of it buried that one line; anything else is a
@@ -1527,7 +1532,7 @@ def main(argv: list[str] | None = None) -> int:
         print(t_("cli.error.failed", error=reason), file=sys.stderr)
         return EXIT_FAILED
     print(t_("cli.saved", path=args.output))
-    if project_to_save is not None:
+    if project_json_to_save is not None:
         print(t_("cli.project_saved", path=args.save_project))
 
     # Step 4: wall check

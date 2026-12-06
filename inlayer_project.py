@@ -24,6 +24,7 @@ import math
 import os
 import re
 import uuid
+from collections import defaultdict, deque
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any, Final, Sequence
@@ -210,8 +211,9 @@ def _figure(raw: Any, index: int) -> ProjectFigure:
 
 def project_from_dict(raw: Any) -> Project:
     data = _exact_keys(raw, {"format", "version", "config", "figures"}, "project")
-    if data["format"] != FORMAT_NAME:
-        raise ProjectError(t("project.unsupported_format", value=data["format"]))
+    format_name = _text(data["format"], "format")
+    if format_name != FORMAT_NAME:
+        raise ProjectError(t("project.unsupported_format", value=format_name))
     version = data["version"]
     if isinstance(version, bool) or not isinstance(version, int):
         raise _invalid("version")
@@ -223,37 +225,52 @@ def project_from_dict(raw: Any) -> Project:
     ids = [figure.id for figure in figures]
     if len(set(ids)) != len(ids):
         raise ProjectError(t("project.duplicate_id"))
-    for i, figure in enumerate(figures):
+    for figure in figures:
         if not -1.0 <= figure.finger_recess_position <= 1.0:
             raise ProjectError(t("config.bad_finger_position", value=figure.finger_recess_position))
-    return Project(config=_config(data["config"]), figures=figures, version=version)
+    config = _config(data["config"])
+    pitch = config.voxel_pitch / 2
+    if pitch == 0:
+        raise _invalid("config.voxel_pitch")
+    if not math.isfinite(config.clearance / pitch):
+        raise _invalid("config.clearance")
+    project = Project(config=config, figures=figures, version=version)
+    effective_offsets(project)
+    return project
+
+
+def _check_size(size: int) -> None:
+    if size > MAX_PROJECT_BYTES:
+        raise ProjectError(t("project.too_large", limit=MAX_PROJECT_BYTES))
+
+
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON key")
+        result[key] = value
+    return result
 
 
 def loads_project(data: str | bytes) -> Project:
-    if isinstance(data, str):
-        text = data
-    else:
-        if len(data) > MAX_PROJECT_BYTES:
-            raise ProjectError(t("project.too_large", limit=MAX_PROJECT_BYTES))
-        try:
-            text = data.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise ProjectError(t("project.invalid_json")) from exc
+    _check_size(len(data))
     try:
-        size = len(text.encode("utf-8"))
-    except UnicodeEncodeError as exc:
+        text = data if isinstance(data, str) else data.decode("utf-8")
+        size = len(data.encode("utf-8")) if isinstance(data, str) else len(data)
+    except UnicodeError as exc:
         raise ProjectError(t("project.invalid_json")) from exc
-    if size > MAX_PROJECT_BYTES:
-        raise ProjectError(t("project.too_large", limit=MAX_PROJECT_BYTES))
+    _check_size(size)
     try:
-        raw = json.loads(text)
+        raw = json.loads(text, object_pairs_hook=_unique_keys)
     except (ValueError, RecursionError) as exc:
         raise ProjectError(t("project.invalid_json")) from exc
     return project_from_dict(raw)
 
 
 def load_project(path: str | os.PathLike[str]) -> Project:
-    return loads_project(Path(path).read_bytes())
+    with Path(path).open("rb") as source:
+        return loads_project(source.read(MAX_PROJECT_BYTES + 1))
 
 
 def project_to_dict(project: Project) -> dict[str, Any]:
@@ -279,11 +296,13 @@ def project_to_dict(project: Project) -> dict[str, Any]:
 
 
 def dumps_project(project: Project) -> str:
-    return json.dumps(project_to_dict(project), ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    text = json.dumps(project_to_dict(project), ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    _check_size(len(text.encode("utf-8")))
+    return text
 
 
 def save_project(project: Project, path: str | os.PathLike[str]) -> None:
-    Path(path).write_text(dumps_project(project), encoding="utf-8")
+    Path(path).write_text(dumps_project(project), encoding="utf-8", newline="\n")
 
 
 def new_project(
@@ -337,19 +356,19 @@ def new_project(
 
 def match_project_sources(project: Project, candidates: Sequence[SourceCandidate]) -> list[SourceMatch]:
     """Matches by full content hash, never by a name or a transient upload id."""
-    by_hash: dict[str, list[int]] = {}
+    by_hash: dict[str, deque[int]] = defaultdict(deque)
     for i, candidate in enumerate(candidates):
-        by_hash.setdefault(candidate.sha256.lower(), []).append(i)
+        by_hash[candidate.sha256.lower()].append(i)
     used: set[int] = set()
     matches = []
     for figure in project.figures:
-        available = [i for i in by_hash.get(figure.source.sha256, []) if i not in used]
+        available = by_hash.get(figure.source.sha256)
         if not available:
             raise ProjectError(t(
                 "project.source_not_provided", name=figure.source.name,
                 hash=figure.source.sha256[:12],
             ))
-        index = available[0]
+        index = available.popleft()
         used.add(index)
         matches.append(SourceMatch(figure=figure, candidate_index=index))
     unmatched = [candidate for i, candidate in enumerate(candidates) if i not in used]
@@ -409,8 +428,13 @@ def resolve_project_paths(
 
 def effective_offsets(project: Project) -> list[tuple[float, float, float]]:
     config = project.config
-    return [
+    offsets = [
         (config.offset_x + figure.offset[0], config.offset_y + figure.offset[1],
          config.offset_z + figure.offset[2])
         for figure in project.figures
     ]
+    for i, offset in enumerate(offsets):
+        for axis, value in enumerate(offset):
+            if not math.isfinite(value):
+                raise _invalid(f"figures[{i}].offset[{axis}]")
+    return offsets

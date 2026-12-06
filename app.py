@@ -216,6 +216,7 @@ uploaded_files = st.sidebar.file_uploader(
 project_upload = st.sidebar.file_uploader(
     t("app.project.upload.label"), type=["json"], accept_multiple_files=False,
     key="project_upload", help=t("app.project.upload.help"),
+    max_upload_size=(inlayer_project.MAX_PROJECT_BYTES + 1024**2 - 1) // 1024**2,
 )
 
 # Content hashes per upload, computed once rather than on every rerun. The
@@ -238,13 +239,17 @@ st.session_state["_project_hash_by_file_id"] = project_hashes
 project_error = None
 project_notice = None
 if project_upload is not None:
-    recipe_bytes = project_upload.getvalue()
-    import_signature = (
-        inlayer_project.bytes_hash(recipe_bytes),
-        tuple((uf.file_id, project_hashes[uf.file_id]) for uf in uploaded_files),
-    )
     try:
+        if project_upload.size > inlayer_project.MAX_PROJECT_BYTES:
+            raise inlayer_project.ProjectError(t(
+                "project.too_large", limit=inlayer_project.MAX_PROJECT_BYTES,
+            ))
+        recipe_bytes = project_upload.getvalue()
         recipe = inlayer_project.loads_project(recipe_bytes)
+        import_signature = (
+            inlayer_project.bytes_hash(recipe_bytes),
+            tuple((uf.file_id, project_hashes[uf.file_id]) for uf in uploaded_files),
+        )
         if len(uploaded_files) > app_helpers.MAX_UPLOAD_FILES:
             raise inlayer_project.ProjectError(t(
                 "app.error.too_many_files", n=len(uploaded_files),
@@ -903,7 +908,12 @@ def _project_json() -> str | None:
     return inlayer_project.dumps_project(recipe)
 
 
-project_json = _project_json() if project_error is None else None
+project_json = None
+if project_error is None:
+    try:
+        project_json = _project_json()
+    except inlayer_project.ProjectError as error:
+        st.sidebar.error(str(error))
 if project_json is None:
     st.session_state.pop("_project_export", None)
 else:

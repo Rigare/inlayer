@@ -963,7 +963,7 @@ class TestProjectRecipes:
         np.testing.assert_allclose(reopened_mesh.bounds, original_mesh.bounds, atol=2e-3)
 
     @pytest.mark.parametrize("lang", sorted(i18n.LANGUAGES))
-    @pytest.mark.parametrize("case", ["missing", "changed", "version", "invalid_value"])
+    @pytest.mark.parametrize("case", ["missing", "changed", "version", "invalid_value", "oversized"])
     def test_invalid_project_or_source_stops_before_the_pipeline(self, lang, case, monkeypatch):
         files = self._files()
         recipe = _project_recipe(files)
@@ -985,6 +985,17 @@ class TestProjectRecipes:
             raw["version"] = 99
             recipe = json.dumps(raw)
             expected = i18n.TRANSLATIONS["project.unsupported_version"][lang].format(version=99)
+        elif case == "oversized":
+            limit = inlayer_project.MAX_PROJECT_BYTES
+            recipe = recipe.ljust(limit + 1)
+            expected = i18n.TRANSLATIONS["project.too_large"][lang].format(limit=limit)
+            original_hash = inlayer_project.bytes_hash
+
+            def hash_bounded_upload(data):
+                assert len(data) <= limit
+                return original_hash(data)
+
+            monkeypatch.setattr(inlayer_project, "bytes_hash", hash_bounded_upload)
         else:
             raw = json.loads(recipe)
             raw["config"]["clearance"] = -0.25

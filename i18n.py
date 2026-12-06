@@ -841,6 +841,10 @@ TRANSLATIONS: Final[dict[str, dict[str, str]]] = {
         "de": "{name} enthält ungültige Koordinaten (NaN oder unendlich) – die Datei ist beschädigt.",
         "en": "{name} contains invalid coordinates (NaN or infinite) – the file is corrupt.",
     },
+    "error.non_finite_scale": {
+        "de": "Die Skalierung von {name} erzeugt ungültige Koordinaten. Wähle eine kleinere Skalierung.",
+        "en": "Scaling {name} produces invalid coordinates. Choose a smaller scale.",
+    },
     "error.out_of_memory": {
         "de": "Der Arbeitsspeicher reicht für diese Auflösung nicht aus. Wähle einen größeren voxel_pitch.",
         "en": "Not enough memory for this resolution. Choose a larger voxel_pitch.",
@@ -940,8 +944,8 @@ TRANSLATIONS: Final[dict[str, dict[str, str]]] = {
         "en": "{option} cannot be combined with --project: settings come from the project. Only -i, -o, --save-project and --lang are allowed.",
     },
     "cli.error.project_path_conflict": {
-        "de": "Projektziel {path!r} kollidiert mit Eingabe- oder STL-Ausgabedatei {other!r}.",
-        "en": "Project destination {path!r} conflicts with input or STL output {other!r}.",
+        "de": "Ausgabedatei {path!r} kollidiert mit Datei {other!r}.",
+        "en": "Output file {path!r} conflicts with file {other!r}.",
     },
     "project.read_failed": {
         "de": "Projektdatei {path} kann nicht gelesen werden: {error}",

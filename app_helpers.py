@@ -27,6 +27,7 @@ import io
 import math
 
 
+import numpy as np
 import trimesh
 
 import inlayer
@@ -268,6 +269,8 @@ def load_preview_mesh(data: bytes, scale: float, name: str) -> trimesh.Trimesh:
     mesh = inlayer.load_mesh(io.BytesIO(data), name, file_type="stl")
     if scale != 1.0:
         mesh.apply_scale(scale)
+        if not np.isfinite(mesh.vertices).all():
+            raise ValueError(t("error.non_finite_scale", name=name))
     mesh = decimate_mesh(mesh, PREVIEW_FACE_BUDGET)
     if not (mesh.area > 0):
         raise ValueError(t("error.not_solid", name=name))
