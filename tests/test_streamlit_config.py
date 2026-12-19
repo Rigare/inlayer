@@ -9,13 +9,17 @@ options before the script starts — so they are pinned down here instead.
 from __future__ import annotations
 
 import ast
+import asyncio
 import importlib.metadata
 import re
 import tomllib
 from pathlib import Path
 
+import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
+from packaging.version import Version
+from starlette.requests import Request
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _CONFIG = _REPO_ROOT / ".streamlit" / "config.toml"
@@ -135,14 +139,18 @@ def test_no_deprecated_use_container_width_api():
     assert not hits, f"deprecated use_container_width in: {hits}"
 
 
-def test_pillow_security_pin_is_installed_and_accepted_by_streamlit():
-    """The pinned Streamlit release must accept the Pillow security fix."""
-    requirements = {
+def _runtime_requirements() -> dict[str, Requirement]:
+    return {
         canonicalize_name(req.name): req
         for line in (_REPO_ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
         if line.strip() and not line.startswith("#")
         for req in [Requirement(line)]
     }
+
+
+def test_pillow_security_pin_is_installed_and_accepted_by_streamlit():
+    """The pinned Streamlit release must accept the Pillow security fix."""
+    requirements = _runtime_requirements()
     assert str(requirements["streamlit"].specifier) == "==1.66.1"
     assert str(requirements["pillow"].specifier) == "==13.0.0"
 
@@ -160,3 +168,43 @@ def test_pillow_security_pin_is_installed_and_accepted_by_streamlit():
     ]
     assert streamlit_pillow_constraints
     assert all(installed["pillow"] in specifier for specifier in streamlit_pillow_constraints)
+
+
+@pytest.mark.parametrize(
+    ("name", "minimum"),
+    [("starlette", "1.11.1"), ("python-multipart", "0.0.37"), ("urllib3", "2.8.1")],
+)
+def test_web_dependency_security_floor_is_declared_and_installed(name, minimum):
+    assert str(_runtime_requirements()[name].specifier) == f">={minimum}"
+    assert Version(importlib.metadata.version(name)) >= Version(minimum)
+
+
+def test_multipart_form_decodes_utf8_field():
+    """The upgraded parser accepts ordinary UTF-8 form data."""
+    value = "ä" * (100 * 1024)
+    body = (
+        b'--form-boundary\r\nContent-Disposition: form-data; name="label"\r\n\r\n'
+        + value.encode("utf-8")
+        + b"\r\n--form-boundary--\r\n"
+    )
+
+    async def receive():
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    async def parse():
+        request = Request(
+            {
+                "type": "http",
+                "headers": [
+                    (
+                        b"content-type",
+                        b"multipart/form-data; boundary=form-boundary; charset=utf-8",
+                    ),
+                ],
+            },
+            receive,
+        )
+        async with request.form() as form:
+            assert form["label"] == value
+
+    asyncio.run(parse())

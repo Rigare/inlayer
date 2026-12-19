@@ -68,12 +68,13 @@ jobs:
       # The runtime stage is what compose deploys. It copies its files one by
       # one, so a module missing there only showed up at deploy time.
       - name: Build runtime stage
-        run: docker build --target runtime -t inlayer:ci .
+        run: docker build --pull --target runtime -t inlayer:ci .
 
       # Imports catch a missing module; the health check that the app really
       # comes up as appuser (useradd, permissions, CMD).
       - name: Smoke-test the runtime image
         run: |
+          docker run --rm inlayer:ci python -m pip show starlette python-multipart urllib3
           docker run --rm inlayer:ci python -c "import app_helpers, inlayer, i18n"
           docker run -d --name inlayer-smoke -p 8501:8501 inlayer:ci
           for i in $(seq 1 30); do

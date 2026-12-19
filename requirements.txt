@@ -1,18 +1,15 @@
-# Laufzeit-Abhaengigkeiten (Pipeline + Web-App).
-# Test-Werkzeuge stehen in requirements-dev.txt.
+# Runtime dependencies for the pipeline and web app.
+# Test tools are listed in requirements-dev.txt.
 #
-# Hinweis: Python 3.13 ist zwingend – manifold3d und pymeshfix haben (noch)
-# keine Wheels fuer 3.14.
+# Python 3.13 is required because manifold3d and pymeshfix lack 3.14 wheels.
 #
-# Exakt gepinnt, weil der Deploy-Workflow bei jedem Push nach main neu baut:
-# ohne Pins entscheidet der Zeitpunkt des Builds, welche Versionen in
-# Produktion landen. Die Staende unten sind auf python:3.13-slim aufgeloest
-# und mit gruener Testsuite verifiziert.
+# Exact pins keep the main dependencies consistent across builds. The security
+# floors below allow newer compatible releases of transitive dependencies.
 #
-# Aktualisieren (im Container, damit es die Ziel-Plattform trifft):
+# Check updates on the target platform:
 #   docker run --rm -v "$PWD/requirements.txt:/req.txt:ro" python:3.13-slim \
 #     sh -c "pip install -q -r /req.txt && pip freeze"
-# Danach `docker build --target test .` – die Teststage muss gruen bleiben.
+# Then run `docker build --target test .` to verify the test stage.
 
 numpy==2.5.2
 scipy==1.18.1
@@ -35,7 +32,7 @@ manifold3d==3.5.2
 pymeshfix==0.18.1
 fast_simplification==0.2.0
 
-# Web-App (nur fuer `streamlit run app.py`, nicht fuer die CLI noetig).
+# Web app dependencies used by `streamlit run app.py`.
 # Streamlit 1.66.1 is the first release that accepts Pillow 13 (`pillow<14`).
 # Pin the transitive Pillow dependency explicitly: 13.0.0 fixes every OSV
 # finding reported for 12.3.0. Streamlit 1.62.0-1.66.0 require `pillow<13`
@@ -43,3 +40,8 @@ fast_simplification==0.2.0
 streamlit==1.66.1
 pillow==13.0.0
 plotly==6.9.0
+
+# Security floors for multipart handling, proxy paths, and outbound HTTP.
+starlette>=1.11.1
+python-multipart>=0.0.37
+urllib3>=2.8.1

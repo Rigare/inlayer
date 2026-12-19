@@ -148,6 +148,23 @@ of starting; split the figures across several runs.
 docker compose up --build
 ```
 
+The web app requires Starlette 1.11.1 or later, python-multipart 0.0.37 or
+later, and urllib3 2.8.1 or later for security fixes. For an existing Python
+environment, rerun `python -m pip install -r requirements.txt`.
+
+To update an existing Compose deployment, rebuild the image with a fresh base
+image and check the package versions before replacing the running container.
+
+```bash
+docker compose build --pull inlayer
+docker compose run --rm --no-deps inlayer python -m pip show starlette python-multipart urllib3
+docker compose up -d --no-deps inlayer
+```
+
+Until the patched image is running, configure the instance's reverse proxy
+to reject `multipart/form-data` requests with a `charset` parameter in the
+`Content-Type` header.
+
 The bundled `compose.yaml` publishes the port on `127.0.0.1` only, so the app
 is reachable from the machine it runs on and nowhere else. To use it from
 other devices on your network, change the mapping to `"8501:8501"`.
@@ -339,7 +356,7 @@ frontend testable.
 | Job | What it does | Why |
 |---|---|---|
 | `pytest (Python 3.13)` | Installs `requirements-dev.txt` on a plain runner and runs the suite | Fast feedback (~1 min) |
-| `Docker test stage` | `docker build --target test .`, then `--target runtime` plus a smoke test (module imports, `/_stcore/health` of the running container) | Runs the same suite inside the pinned `python:3.13-slim` image — the only place a broken version pin or a source file missing from the Dockerfile's `COPY` list shows up — and proves the deploy image starts |
+| `Docker test stage` | Builds the test stage and builds the runtime stage with `--pull`. Reports installed web dependency versions and checks module imports and `/_stcore/health` | Runs the suite inside `python:3.13-slim` and verifies that the deploy image starts |
 
 Runs on the same branch supersede each other, so an outdated commit does not
 keep a runner busy.
